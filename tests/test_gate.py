@@ -94,3 +94,27 @@ def test_regression_cases_are_well_formed():
         assert c["question"].strip()
         assert isinstance(c["expect_lecture"], int) and 1 <= c["expect_lecture"] <= 13
     json.dumps(cases, ensure_ascii=False)
+
+
+def test_cited_pages_rule():
+    """第8回 宿題・実装：回答に書いたページが、検索で取得したページに含まれるかを確かめる。"""
+    searched = ["search_materials"]
+
+    def pages_ok(answer, retrieved):
+        return gate.check_answer(answer, searched, [], 2, retrieved)["cited_pages"]
+
+    assert not pages_ok("固定します（第2回・PDF p.99）", {(2, 52)})  # 取得していないページ
+    assert pages_ok("固定します（第2回・PDF p.52）", {(2, 52)})
+    assert pages_ok("固定します（第2回・PDF p.51, p.52）", {(2, 51), (2, 52)})  # 複数ページ
+    assert not pages_ok("固定します（第2回・PDF p.51, p.52）", {(2, 52)})  # 1つでも欠けたら不合格
+    assert not pages_ok("固定します（第2回・PDF p.52）", {(3, 52)})  # ページ番号が同じでも、回が違えば不合格
+    assert not pages_ok("固定します。", {(2, 52)})  # 出典がない回答は、このルールでも不合格
+    assert pages_ok("A（第2回・PDF p.51）。B（第2回・PDF p.52）", {(2, 51), (2, 52)})  # 出典が複数
+
+
+def test_case_fails_with_page_not_retrieved(monkeypatch):
+    """出典の形も回も合っているのに、取得していないページを書いた回答は、ゲートで止まる。"""
+    monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
+    r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.99）"))
+    assert not r["passed"]
+    assert r["checks"]["citation"] and r["checks"]["expected_lecture"] and not r["checks"]["cited_pages"]
